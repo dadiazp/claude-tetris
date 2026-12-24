@@ -1,0 +1,70 @@
+name: Claude Issue Triage
+
+on:
+  issues:
+    types: [opened]
+
+jobs:
+  triage:
+    # Si el issue menciona @claude, ya lo atiende claude.yml
+    if: |
+      !contains(github.event.issue.body, '@claude') &&
+      !contains(github.event.issue.title, '@claude')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+      id-token: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Triage issue with Claude
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          prompt: |
+            Eres el agente de triage de este repo (Tetris en JS vanilla, en español).
+            Acabas de recibir el issue #${{ github.event.issue.number }} de ${{ github.repository }}.
+
+            Pasos:
+            1. Lee el issue: gh issue view ${{ github.event.issue.number }} --json title,body,labels
+            2. Lee CLAUDE.md y explora index.html, style.css y game.js.
+                Diagnostica el problema o ubica donde encaja el cambio.
+                NO modifiques archivos del repo.
+            3. Escribe en /tmp/body.md el nuevo cuerpo del issue y aplicalo con:
+                gh issue edit ${{ github.event.issue.number }} --body-file /tmp/body.md
+                El formato es EXACTAMENTE este, en español:
+
+                ## Descripción general
+                (resumen claro y conciso del problema o solicitud)
+
+                ## Diagnóstico
+                (causa probable o análisis técnico; cita funciones y archivos)
+
+                ## Archivos probables a modificar
+                (lista con viñetas)
+
+                ## Criterios de aceptación
+                (lista de verificación con - [ ])
+
+                <details><summary>Texto original del issue</summary>
+
+                (el cuerpo original, sin cambios)
+
+                </details>
+
+            4. Asigna labels con: gh issue edit ${{ github.event.issue.number }} --add-label "a,b,c"
+                Usa SOLO labels existentes (verifica con: gh label list):
+                - Tipo (uno): bug, enhancement, documentation, question
+                - Área (uno o más): area:game-logic, area:ui, area:styles
+                - Prioridad (uno): priority:high, priority:medium, priority:low
+                - Siempre añade: triaged
+            5. Si el issue es una pregunta o está muy vacío para diagnosticar,
+                dilo en el diagnóstico y no inventes causas.
+          claude_args: |
+            --allowedTools "Read,Glob,Grep,Write(/tmp/**),Bash(gh issue:*),Bash(gh label list:*)"
